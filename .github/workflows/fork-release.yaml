@@ -43,17 +43,16 @@ jobs:
         run: |
           git config user.name "Twilight-9"
           git config user.email "62452364+Twilight-9@users.noreply.github.com"
-          git remote add upstream https://github.com/andywang425/BLTH.git
-          git fetch upstream master
+          git fetch https://github.com/andywang425/BLTH.git master
 
-          if git merge-base --is-ancestor upstream/master HEAD; then
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
             echo "Already up to date with upstream/master."
             echo "should_build=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           echo "New upstream commits detected; merging upstream/master..."
-          if ! git merge upstream/master --no-edit; then
+          if ! git merge FETCH_HEAD --no-edit; then
             git merge --abort || true
             echo "::error::Merge conflict with andywang425/BLTH master. Please resolve manually."
             exit 1
@@ -104,15 +103,15 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           TARGET_SHA=$(git rev-parse HEAD)
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             git push origin "$TARGET_SHA:refs/tags/$TAG" --force
-            gh release upload "$TAG" --clobber \
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
               dist/bilibili-live-tasks-helper.min.user.js \
               dist/bilibili-live-tasks-helper.user.js \
               dist/bilibili-live-tasks-helper.meta.js
-            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release.md"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/release.md"
           else
-            gh release create "$TAG" \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --target "$TARGET_SHA" \
               --title "$TAG" \
               --notes-file "$RUNNER_TEMP/release.md" \
