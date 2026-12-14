@@ -89,7 +89,7 @@ class LikeTask extends MedalModule {
       this.logger.error(
         `粉丝勋章【${medal_name}】 无法获取主播【${nick_name}】（UID：${target_id}，直播间：${room_id}）的粉丝团升级任务信息，跳过点赞任务`,
       )
-      return 'skipSleep'
+      return 'markUncompleted'
     }
 
     if (medalData.reach_free_intimacy_limit) {

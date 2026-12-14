@@ -93,9 +93,12 @@ class LightTask extends MedalModule {
    */
   private async likeTask(
     medals: LiveData.FansMedalPanel.List[],
-  ): Promise<GroupedMedals<'attemptedMedals' | 'skippedByStatusMedals'>> {
+  ): Promise<
+    GroupedMedals<'attemptedMedals' | 'skippedByStatusMedals'> & { markUncompleted: boolean }
+  > {
     const attemptedMedals: LiveData.FansMedalPanel.List[] = []
     const skippedByStatusMedals: LiveData.FansMedalPanel.List[] = []
+    let markUncompleted = false
 
     for (let i = 0; i < medals.length; i++) {
       const medal = medals[i]
@@ -109,6 +112,7 @@ class LightTask extends MedalModule {
         this.logger.error(
           `粉丝勋章【${medal_name}】 无法获取主播【${nick_name}】（UID：${target_id}，直播间：${room_id}）的粉丝团点亮任务信息，跳过点赞任务`,
         )
+        markUncompleted = true
         continue
       }
 
@@ -146,7 +150,7 @@ class LightTask extends MedalModule {
       }
     }
 
-    return { attemptedMedals, skippedByStatusMedals }
+    return { attemptedMedals, skippedByStatusMedals, markUncompleted }
   }
 
   /**
@@ -158,9 +162,12 @@ class LightTask extends MedalModule {
   private async sendDanmuTask(
     medals: LiveData.FansMedalPanel.List[],
     danmuIndexRef: { value: number },
-  ): Promise<GroupedMedals<'attemptedMedals' | 'skippedByStatusMedals'>> {
+  ): Promise<
+    GroupedMedals<'attemptedMedals' | 'skippedByStatusMedals'> & { markUncompleted: boolean }
+  > {
     const attemptedMedals: LiveData.FansMedalPanel.List[] = []
     const skippedByStatusMedals: LiveData.FansMedalPanel.List[] = []
+    let markUncompleted = false
 
     for (let i = 0; i < medals.length; i++) {
       const medal = medals[i]
@@ -174,6 +181,7 @@ class LightTask extends MedalModule {
         this.logger.error(
           `粉丝勋章【${medal_name}】 无法获取主播【${nick_name}】（UID：${target_id}，直播间：${room_id}）的粉丝团点亮任务信息，跳过发弹幕任务`,
         )
+        markUncompleted = true
         continue
       }
 
@@ -226,7 +234,7 @@ class LightTask extends MedalModule {
       attemptedMedals.push(medal)
     }
 
-    return { attemptedMedals, skippedByStatusMedals }
+    return { attemptedMedals, skippedByStatusMedals, markUncompleted }
   }
 
   public async run(): Promise<void> {
@@ -261,6 +269,10 @@ class LightTask extends MedalModule {
             break
           }
 
+          if (danmuResult.value.markUncompleted || likeResult.value.markUncompleted) {
+            allCompleted = false
+          }
+
           attemptedMedals.push(
             ...danmuResult.value.attemptedMedals,
             ...likeResult.value.attemptedMedals,
@@ -286,7 +298,9 @@ class LightTask extends MedalModule {
 
           if (attemptedMedals.length > 0) {
             if (refreshed) {
-              allCompleted = this.verifyLightedMedals(attemptedMedals)
+              if (!this.verifyLightedMedals(attemptedMedals)) {
+                allCompleted = false
+              }
             } else {
               this.logger.warn('无法确认点亮任务是否完成，本轮按未完成处理')
               allCompleted = false
