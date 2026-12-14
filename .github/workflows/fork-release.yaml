@@ -1,6 +1,8 @@
 name: Fork Release
 
 on:
+  schedule:
+    - cron: '17 20 * * *'
   push:
     branches:
       - master
@@ -12,6 +14,11 @@ on:
         description: Optional release tag override (defaults to v<package.json version>)
         required: false
         type: string
+      sync_upstream:
+        description: Check and merge upstream/master before building
+        required: false
+        default: true
+        type: boolean
 
 concurrency:
   group: fork-release-${{ github.ref }}
@@ -27,21 +34,56 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Sync upstream master
+        id: sync
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.sync_upstream)
+        run: |
+          git config user.name "Twilight-9"
+          git config user.email "62452364+Twilight-9@users.noreply.github.com"
+          git remote add upstream https://github.com/andywang425/BLTH.git
+          git fetch upstream master
+
+          if git merge-base --is-ancestor upstream/master HEAD; then
+            echo "Already up to date with upstream/master."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "New upstream commits detected; merging upstream/master..."
+          if ! git merge upstream/master --no-edit; then
+            git merge --abort || true
+            echo "::error::Merge conflict with andywang425/BLTH master. Please resolve manually."
+            exit 1
+          fi
+
+          if ! git push origin HEAD:master; then
+            echo "::error::Merged locally in CI but push failed (upstream may have modified .github/workflows/*). Please click 'Sync fork -> Update branch' on GitHub."
+            exit 1
+          fi
+
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
 
       - name: Set up Node.js
+        if: github.event_name != 'schedule' || steps.sync.outputs.should_build == 'true'
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
+        if: github.event_name != 'schedule' || steps.sync.outputs.should_build == 'true'
         run: npm ci
 
       - name: Type-check and build userscript
+        if: github.event_name != 'schedule' || steps.sync.outputs.should_build == 'true'
         run: npm run build
 
       - name: Prepare tag and release notes
         id: meta
+        if: github.event_name != 'schedule' || steps.sync.outputs.should_build == 'true'
         env:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
@@ -56,12 +98,14 @@ jobs:
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
 
       - name: Create or update GitHub Release
+        if: github.event_name != 'schedule' || steps.sync.outputs.should_build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
+          TARGET_SHA=$(git rev-parse HEAD)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            git push origin "${{ github.sha }}:refs/tags/$TAG" --force
+            git push origin "$TARGET_SHA:refs/tags/$TAG" --force
             gh release upload "$TAG" --clobber \
               dist/bilibili-live-tasks-helper.min.user.js \
               dist/bilibili-live-tasks-helper.user.js \
@@ -69,7 +113,7 @@ jobs:
             gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release.md"
           else
             gh release create "$TAG" \
-              --target "${{ github.sha }}" \
+              --target "$TARGET_SHA" \
               --title "$TAG" \
               --notes-file "$RUNNER_TEMP/release.md" \
               dist/bilibili-live-tasks-helper.min.user.js \
